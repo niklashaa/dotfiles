@@ -1,6 +1,11 @@
 # Default config:
 # https://nikitabobko.github.io/AeroSpace/guide#default-config
 
+config-version = 2
+
+# Workspaces that exist even when empty (v1 inferred these from the keybindings)
+persistent-workspaces = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+
 # Start AeroSpace at login
 start-at-login = false
 
@@ -121,51 +126,36 @@ alt-shift-k = ['join-with up', 'mode main']
 alt-shift-l = ['join-with right', 'mode main']
 
 # Always open programs in their workspace
-# Find app-id `codesign -dr - /Applications/`
+# Find app-id: `aerospace list-apps`
+
 [[on-window-detected]]
-if.app-id = 'org.mozilla.firefox'
+if = 'test %{app-bundle-id} = org.mozilla.firefox'
 run = 'move-node-to-workspace 1'
 
 [[on-window-detected]]
-if.app-id = 'com.github.wez.wezterm'
+if = 'test %{app-bundle-id} = com.github.wez.wezterm || test %{app-bundle-id} = com.mitchellh.ghostty'
 run = 'move-node-to-workspace 2'
 
 [[on-window-detected]]
-if.app-id = 'com.mitchellh.ghostty'
-run = 'move-node-to-workspace 2'
-
-[[on-window-detected]]
-if.app-id = 'org.whispersystems.signal-desktop'
+if = 'test %{app-bundle-id} = org.whispersystems.signal-desktop'
 run = 'move-node-to-workspace 3'
 
 [[on-window-detected]]
-if.app-id = 'com.apple.mail'
+if = 'test %{app-bundle-id} = com.apple.mail'
 run = 'move-node-to-workspace 4'
 
 [[on-window-detected]]
-if.app-id = 'com.apple.Safari'
+if = 'test %{app-bundle-id} = com.apple.Safari || test %{app-bundle-id} = com.anthropic.claudefordesktop || test %{app-bundle-id} = net.battle.app || test %{app-bundle-id} = com.valvesoftware.steam'
 run = 'move-node-to-workspace 5'
 
 [[on-window-detected]]
-if.app-id = 'net.battle.app'
-run = 'move-node-to-workspace 5'
-
-[[on-window-detected]]
-if.app-id = 'com.valvesoftware.steam'
-run = 'move-node-to-workspace 5'
-
-[[on-window-detected]]
-if.app-id = 'org.keepassxc.keepassxc'
+if = 'test %{app-bundle-id} = org.keepassxc.keepassxc || test %{app-bundle-id} = com.brave.Browser'
 run = 'move-node-to-workspace 8'
 
 [[on-window-detected]]
-if.app-id = 'com.brave.Browser'
-run = 'move-node-to-workspace 8'
-
-[[on-window-detected]]
-if.app-id = 'com.spotify.client'
+if = 'test %{app-bundle-id} = com.spotify.client'
 run = 'move-node-to-workspace 9'
 
 [[on-window-detected]]
-if.app-id = 'com.google.Chrome'
+if = 'test %{app-bundle-id} = com.google.Chrome'
 run = 'move-node-to-workspace 10'
