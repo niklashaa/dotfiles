@@ -98,6 +98,18 @@ plugins=(
 
 source $ZSH/oh-my-zsh.sh
 
+# History: oh-my-zsh caps SAVEHIST at 10000, so override after it loads.
+# HISTSIZE stays above SAVEHIST so hist_expire_dups_first can drop dups first.
+HISTSIZE=1200000
+SAVEHIST=1000000
+
+# fzf keybindings: Ctrl-R history search, Ctrl-T file picker, Alt-C cd
+command -v fzf >/dev/null 2>&1 && source <(fzf --zsh)
+# fzf restores shell options on exit, which re-applies `set -o vi` from above
+# and switches the keymap to viins (breaking Ctrl-P/N). Keep emacs keys, as
+# oh-my-zsh sets them.
+bindkey -e
+
 eval "$(starship init zsh)"
 # User configuration
 
