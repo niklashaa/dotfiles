@@ -34,6 +34,7 @@ return {
 
         map('gd', require('telescope.builtin').lsp_definitions, '[G]oto [D]efinition')
         map('gr', require('telescope.builtin').lsp_references, '[G]oto [R]eferences')
+        map('gC', require('telescope.builtin').lsp_incoming_calls, '[G]oto [C]allers')
         map('gI', require('telescope.builtin').lsp_implementations, '[G]oto [I]mplementation')
         map('<leader>D', require('telescope.builtin').lsp_type_definitions, 'Type [D]efinition')
         map('<leader>ds', require('telescope.builtin').lsp_document_symbols, '[D]ocument [S]ymbols')
@@ -100,6 +101,13 @@ return {
             diagnostics = { disable = { 'missing-fields' } },
           },
         },
+      },
+      -- Rust binary, no host PHP needed; resolves @mixin and Eloquent without ide-helper,
+      -- which intelephense (free) doesn't. Full config: installed nvim-lspconfig ships none.
+      phpantom_lsp = {
+        cmd = { 'phpantom_lsp' },
+        filetypes = { 'php', 'blade' },
+        root_markers = { 'composer.json', '.git' },
       },
       eslint = {}, -- ESLint language server
       ts_ls = {
