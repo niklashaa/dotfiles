@@ -154,6 +154,8 @@ alias tksv='tmux kill-server'
 
 alias c='claude'
 alias cc='claude --dangerously-skip-permissions'
+alias cf='claude --model fable'
+alias co='claude --model opus'
 
 test -e "${HOME}/.iterm2_shell_integration.zsh" && source "${HOME}/.iterm2_shell_integration.zsh"
 
