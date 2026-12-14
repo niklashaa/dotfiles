@@ -1,7 +1,7 @@
 return {
   'nvim-telescope/telescope.nvim',
   event = 'VimEnter',
-  tag = '*',
+  version = '*',
   dependencies = {
     'nvim-lua/plenary.nvim',
     {
@@ -22,11 +22,12 @@ return {
     -- See `:help telescope` and `:help telescope.setup()`
     require('telescope').setup {
       defaults = {
-        -- This (2024) telescope's previewer uses the nvim-treesitter *master*
-        -- API (parsers.ft_to_lang), which no longer exists on the `main` branch
-        -- we migrated to. Use regex highlighting in previews to avoid the crash.
-        -- Remove this once telescope is updated to a main-compatible version.
-        preview = { treesitter = false },
+        layout_config = { width = 0.9, height = 0.9 },
+      },
+      -- File column: 50 wide, middle dirs to one letter (app/S/O/P/SignedContractPdfBuilder.php)
+      pickers = {
+        lsp_incoming_calls = { fname_width = 50, path_display = { shorten = { len = 1, exclude = { 1, -1 } } } },
+        lsp_references = { fname_width = 50, path_display = { shorten = { len = 1, exclude = { 1, -1 } } } },
       },
       extensions = {
         ['ui-select'] = {
