@@ -103,6 +103,11 @@ source $ZSH/oh-my-zsh.sh
 HISTSIZE=1200000
 SAVEHIST=1000000
 
+# Idle terminal title: just the current folder name, not user@host: and the
+# full path. Set after oh-my-zsh loads, which sets its own defaults.
+ZSH_THEME_TERM_TITLE_IDLE="%1~"
+ZSH_THEME_TERM_TAB_TITLE_IDLE="%1~"
+
 # fzf keybindings: Ctrl-R history search, Ctrl-T file picker, Alt-C cd
 command -v fzf >/dev/null 2>&1 && source <(fzf --zsh)
 # fzf restores shell options on exit, which re-applies `set -o vi` from above
@@ -142,8 +147,6 @@ alias gitst='git status'
 alias gdt='git difftool'
 alias glgt='f() { GIT_EXTERNAL_DIFF=difft git log -p --ext-diff "$@"; }; f'
 alias gsht='f() { GIT_EXTERNAL_DIFF=difft git show "$@" --ext-diff; }; f'
-
-export DISABLE_AUTO_TITLE='true'
 
 alias ta='tmux attach -t'
 alias tad='tmux attach -d -t'
