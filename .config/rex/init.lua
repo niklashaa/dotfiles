@@ -34,6 +34,18 @@ rex.bind("ctrl+right", "pane.resize", { amount = 10, direction = "right" })
 rex.bind("ctrl+down", "pane.resize", { amount = 5, direction = "down" })
 rex.bind("ctrl+up", "pane.resize", { amount = 5, direction = "up" })
 
+-- Session history for prefix L (tmux switch-client -l). Rex doesn't tell the
+-- config when the session changes, so note it whenever one of our keys runs:
+-- ctrl+h/j/k/l, prefix L itself and prefix ctrl+b. A switch made in the
+-- picker or sidebar is noticed the next time one of those keys is pressed.
+local current_session, last_session
+
+local function note_session(session_id)
+	if session_id and session_id ~= current_session then
+		last_session, current_session = current_session, session_id
+	end
+end
+
 -- vim-tmux-navigator: ctrl+h/j/k/l move between panes unless vim is in front.
 -- Same test as tmux's is_vim: g?(view|n?vim?x?)(diff)?
 local VIM = {
@@ -64,6 +76,7 @@ end
 
 for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
 	rex.bind("ctrl+" .. key, function(ctx)
+		note_session(ctx.session_id)
 		if vim_in_front(ctx.block_id) then
 			return false
 		end -- let vim have the key
@@ -76,10 +89,90 @@ end
 rex.bind(P .. "f", "pane.new_floating") -- new floating shell
 rex.bind(P .. "shift+f", "pane.float") -- float this pane
 
--- prefix shift+h/j/k/l: move the current pane one step in that direction.
-for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
-	rex.bind(P .. "shift+" .. key, "pane.move." .. dir)
+-- Moving a pane one step (swapping with its neighbour) uses Rex's default
+-- alt+shift+cmd+arrow keys.
+
+-- prefix s: pick another pane in this tab and swap places with it
+-- (tmux: display-panes 'swap-pane -t %%').
+local function collect_tiled(node, out)
+	if not node then
+		return
+	end
+	if node.block_id then
+		out[#out + 1] = { block_id = node.block_id, rect = node.rect }
+	elseif node.split then
+		collect_tiled(node.split.before, out)
+		collect_tiled(node.split.after, out)
+	end
 end
+
+local function position(rect)
+	if not rect then
+		return ""
+	end
+	local cx, cy = rect[1] + rect[3] / 2, rect[2] + rect[4] / 2
+	local v = (rect[4] < 0.99) and (cy < 0.5 and "top" or "bottom") or nil
+	local h = (rect[3] < 0.99) and (cx < 0.5 and "left" or "right") or nil
+	if v and h then
+		return v .. " " .. h
+	end
+	return v or h or ""
+end
+
+local function pane_name(block_id)
+	local t = rex.block.call(TERMINAL, "title", { block_id = block_id })
+	local p = rex.block.call(TERMINAL, "pwd", { block_id = block_id })
+	local title = t and t.title ~= "" and t.title or nil
+	local dir = p and p.pwd and p.pwd:gsub("^file://[^/]*", ""):gsub("%%(%x%x)", function(h)
+		return string.char(tonumber(h, 16))
+	end)
+	local home = os.getenv("HOME")
+	if dir and home and dir:sub(1, #home) == home then
+		dir = "~" .. dir:sub(#home + 1)
+	end
+	return title or dir or "pane", title and dir or nil
+end
+
+rex.action({
+	name = "pane_swap_pick",
+	title = "Swap Pane With…",
+	run = function(ctx)
+		local view, err = rex.session.view({})
+		if view == nil then
+			error(err, 0)
+		end
+		local window
+		for _, w in ipairs(view.windows or {}) do
+			if w.window_id == view.active_window_id then
+				window = w
+			end
+		end
+		local panes = {}
+		for _, layer in ipairs(window and window.layers or {}) do
+			if layer.kind == "tiled" then
+				collect_tiled(layer.layout, panes)
+			end
+		end
+		local items = {}
+		for _, pane in ipairs(panes) do
+			if pane.block_id ~= ctx.block_id then
+				local name, dir = pane_name(pane.block_id)
+				items[#items + 1] = { id = pane.block_id, title = name, subtitle = dir, detail = position(pane.rect) }
+			end
+		end
+		if #items == 0 then
+			error("no other pane in this tab", 0)
+		end
+		local other = rex.ui.pick({ title = "Swap pane with", items = items })
+		if other then
+			local ok, serr = rex.session.swap_blocks({ block_id = ctx.block_id, other_block_id = other })
+			if ok == nil then
+				error(serr, 0)
+			end
+		end
+	end,
+})
+rex.bind(P .. "s", "pane_swap_pick")
 
 -- Tabs (tmux windows) -------------------------------------------------------
 rex.bind(P .. "c", "client.tab.new") -- new-window
@@ -106,6 +199,28 @@ rex.bind(P .. "shift+4", "session.rename") -- $
 rex.bind(P .. "shift+9", "session.previous") -- (
 rex.bind(P .. "shift+0", "session.next") -- )
 rex.bind(P .. "o", "session.collapse_others") -- only this session open in the sidebar
+
+-- prefix L: back to the last session, like tmux. Press again to toggle.
+rex.action({
+	name = "session_last",
+	title = "Last Session",
+	run = function(ctx)
+		note_session(ctx.session_id)
+		local target = last_session
+		local list = rex.call("session.list")
+		local exists = false
+		for _, s in ipairs(list and list.sessions or {}) do
+			exists = exists or s.session_id == target
+		end
+		if not exists then
+			last_session = nil
+			error("no last session yet", 0)
+		end
+		last_session, current_session = current_session, target
+		rex.client.queue("session.select", { session_id = target })
+	end,
+})
+rex.bind(P .. "shift+l", "session_last")
 -- prefix ctrl+b: session named after the focused pane's directory, started there
 -- (like `sesh connect $PWD` in tmux). Switches to it if it already exists,
 -- then closes the split it was pressed in.
@@ -144,6 +259,8 @@ rex.action({
 			return string.char(tonumber(h, 16))
 		end)
 		local target = session_for_dir(dir)
+		note_session(ctx.session_id)
+		note_session(target)
 		rex.client.queue("session.select", { session_id = target })
 		-- Close the split we came from, but never the last pane of a tab
 		-- (keep_last) and not when we were already in that session.
