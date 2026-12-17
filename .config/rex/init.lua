@@ -34,18 +34,6 @@ rex.bind("ctrl+right", "pane.resize", { amount = 10, direction = "right" })
 rex.bind("ctrl+down", "pane.resize", { amount = 5, direction = "down" })
 rex.bind("ctrl+up", "pane.resize", { amount = 5, direction = "up" })
 
--- Session history for prefix L (tmux switch-client -l). Rex doesn't tell the
--- config when the session changes, so note it whenever one of our keys runs:
--- ctrl+h/j/k/l, prefix L itself and prefix ctrl+b. A switch made in the
--- picker or sidebar is noticed the next time one of those keys is pressed.
-local current_session, last_session
-
-local function note_session(session_id)
-	if session_id and session_id ~= current_session then
-		last_session, current_session = current_session, session_id
-	end
-end
-
 -- vim-tmux-navigator: ctrl+h/j/k/l move between panes unless vim is in front.
 -- Same test as tmux's is_vim: g?(view|n?vim?x?)(diff)?
 local VIM = {
@@ -76,7 +64,6 @@ end
 
 for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
 	rex.bind("ctrl+" .. key, function(ctx)
-		note_session(ctx.session_id)
 		if vim_in_front(ctx.block_id) then
 			return false
 		end -- let vim have the key
@@ -123,9 +110,11 @@ local function pane_name(block_id)
 	local t = rex.block.call(TERMINAL, "title", { block_id = block_id })
 	local p = rex.block.call(TERMINAL, "pwd", { block_id = block_id })
 	local title = t and t.title ~= "" and t.title or nil
-	local dir = p and p.pwd and p.pwd:gsub("^file://[^/]*", ""):gsub("%%(%x%x)", function(h)
-		return string.char(tonumber(h, 16))
-	end)
+	local dir = p
+		and p.pwd
+		and p.pwd:gsub("^file://[^/]*", ""):gsub("%%(%x%x)", function(h)
+			return string.char(tonumber(h, 16))
+		end)
 	local home = os.getenv("HOME")
 	if dir and home and dir:sub(1, #home) == home then
 		dir = "~" .. dir:sub(#home + 1)
@@ -193,11 +182,32 @@ rex.bind(P .. "shift+p", "pane.paste") -- P paste-buffer
 rex.bind(P .. "r", "client.config.reload")
 
 -- Sessions ---------------------------------------------------------------------
-rex.bind(P .. "ctrl+j", "session.switch") -- pick a session
+-- Session history for prefix L (tmux switch-client -l). Rex doesn't tell the
+-- config when you switch sessions, so the session-switching keys below note
+-- the session you're leaving. A click in the sidebar isn't seen.
+local current_session, last_session
+
+local function note_session(session_id)
+	if session_id and session_id ~= current_session then
+		last_session, current_session = current_session, session_id
+	end
+end
+
+-- Note the current session, then do the usual Rex action.
+local function noting(action)
+	return function(ctx)
+		note_session(ctx.session_id)
+		rex.client.perform({ action = action })
+		return true
+	end
+end
+
+rex.bind("cmd+k", noting("session.switch")) -- Rex default: pick a session
+rex.bind(P .. "ctrl+j", noting("session.switch")) -- pick a session
 rex.bind(P .. "shift+c", "session.new") -- new session (rename with prefix $)
 rex.bind(P .. "shift+4", "session.rename") -- $
-rex.bind(P .. "shift+9", "session.previous") -- (
-rex.bind(P .. "shift+0", "session.next") -- )
+rex.bind(P .. "shift+9", noting("session.previous")) -- (
+rex.bind(P .. "shift+0", noting("session.next")) -- )
 rex.bind(P .. "o", "session.collapse_others") -- only this session open in the sidebar
 
 -- prefix L: back to the last session, like tmux. Press again to toggle.
@@ -212,9 +222,11 @@ rex.action({
 		for _, s in ipairs(list and list.sessions or {}) do
 			exists = exists or s.session_id == target
 		end
+		-- No last session yet: do nothing. An error() here would show a notice
+		-- that stays until dismissed.
 		if not exists then
 			last_session = nil
-			error("no last session yet", 0)
+			return
 		end
 		last_session, current_session = current_session, target
 		rex.client.queue("session.select", { session_id = target })

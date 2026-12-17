@@ -103,7 +103,7 @@ fi
 info "Stowing dotfiles..."
 cd "$DOTFILES_DIR"
 
-for target in .config/nvim .config/alacritty .config/tmux .config/tmuxp .config/ghostty .tmux.conf .zshrc .zprofile .gitconfig; do
+for target in .config/nvim .config/alacritty .config/tmux .config/tmuxp .config/ghostty .config/rex .tmux.conf .zshrc .zprofile .gitconfig; do
   real_path="$HOME/$target"
   if [ -e "$real_path" ] && [ ! -L "$real_path" ]; then
     info "Backing up existing $target to ${target}.bak"
