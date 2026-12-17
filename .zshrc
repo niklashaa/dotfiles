@@ -35,8 +35,6 @@ fi
 # Use neovim as default
 if type nvim > /dev/null 2>&1; then
   alias vim='nvim'
-  # Experimental vim.pack config (see .config/nvim-pack/)
-  alias nvp='NVIM_APPNAME=nvim-pack nvim'
 fi
 
 # Uncomment the following line to use case-sensitive completion.
