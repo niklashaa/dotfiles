@@ -25,12 +25,8 @@ rex.bind(P .. "b", "pane.move_to_new_tab") -- break-pane
 rex.bind(P .. "shift+1", "pane.move_to_new_tab") -- ! (tmux default)
 rex.bind(P .. "j", "pane.move_to_tab") -- join-pane prompt
 
-rex.bind("shift+left", "pane.resize", { amount = 2, direction = "left" })
-rex.bind("shift+right", "pane.resize", { amount = 2, direction = "right" })
-rex.bind("shift+down", "pane.resize", { amount = 1, direction = "down" })
-rex.bind("shift+up", "pane.resize", { amount = 1, direction = "up" })
-rex.bind("ctrl+left", "pane.resize", { amount = 10, direction = "left" })
-rex.bind("ctrl+right", "pane.resize", { amount = 10, direction = "right" })
+rex.bind("ctrl+left", "pane.resize", { amount = 2, direction = "left" })
+rex.bind("ctrl+right", "pane.resize", { amount = 2, direction = "right" })
 rex.bind("ctrl+down", "pane.resize", { amount = 5, direction = "down" })
 rex.bind("ctrl+up", "pane.resize", { amount = 5, direction = "up" })
 
