@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Upload an audio (or video) file to AssemblyAI and write a transcript next to it.
+
+Reads the API key from the macOS Keychain (service=assemblyai), or on Linux
+from the Secret Service keyring via `secret-tool lookup service assemblyai`
+(GNOME Keyring), and falls back to $ASSEMBLYAI_API_KEY. Uses speaker diarization so distinct voices come back
+labeled "Speaker A", "Speaker B", … in chronological order — the right default
+for arbitrary recordings (Zoom/Teams exports, Granola, voice memos, downloads).
+
+Network calls go through `curl` (system TLS trust store) to avoid the
+python.org framework build's missing-CA-certificates issue.
+
+Writes only the readable .txt by default — that is what you actually read and
+analyze. Pass --json to also keep AssemblyAI's raw response (word-level timings
+and confidences); it is ~50x larger and only worth it if you need to re-render
+the transcript or align it back to the audio.
+
+Short single-speaker clips (WhatsApp voice notes) take the sync endpoint: one
+request, sub-second, instead of upload-then-poll. It caps at 120s and only eats
+WAV/PCM, so we transcode via ffmpeg first and fall back to the async path for
+anything longer, for --multichannel, or if the request does not come back 200.
+Sync returns no speaker labels and no timestamps — irrelevant for a voice note,
+which is why the fallback exists for everything else.
+
+Usage:
+  transcribe <file>                 # writes <file>.txt next to it
+  transcribe <file> <dir>/          # writes into that directory (same basename)
+  transcribe <file> <out>.txt       # writes <out>.txt
+  transcribe --json <file>          # additionally writes <file>.json
+  transcribe --slow <file>          # skip the sync fast path
+"""
+import sys, os, json, shutil, tempfile, time, subprocess
+
+BASE = "https://api.assemblyai.com/v2"
+SYNC = "https://sync.assemblyai.com/transcribe"
+SYNC_MODEL = "universal-3-5-pro"
+SYNC_MAX_SECONDS = 115  # endpoint hard-caps at 120; leave room for probe slop
+
+
+def get_key():
+    if sys.platform == "darwin":
+        cmd = ["security", "find-generic-password", "-s", "assemblyai",
+               "-a", os.environ.get("USER", ""), "-w"]
+    else:  # Linux: Secret Service (GNOME Keyring); store with
+        # secret-tool store --label=AssemblyAI service assemblyai
+        cmd = ["secret-tool", "lookup", "service", "assemblyai"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except Exception:
+        pass
+    return os.environ.get("ASSEMBLYAI_API_KEY", "").strip()
+
+
+def curl(args, timeout=1800):
+    """Run curl, return parsed JSON. Exits with a clear message on failure."""
+    p = subprocess.run(
+        ["curl", "-sS", "--connect-timeout", "20", "--max-time", str(timeout),
+         "-w", "\n%{http_code}", *args],
+        capture_output=True, text=True)
+    if p.returncode != 0:
+        sys.exit(f"network error (curl {p.returncode}): {p.stderr.strip()}")
+    body, _, code = p.stdout.rpartition("\n")
+    if not code.strip().isdigit():
+        body, code = p.stdout, "000"
+    if int(code) >= 400:
+        sys.exit(f"AssemblyAI HTTP {code}: {body.strip()}")
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        sys.exit(f"unexpected response (HTTP {code}): {body[:300]}")
+
+
+def duration_seconds(path):
+    """Audio length via ffprobe, or None if ffprobe is missing/unhappy."""
+    if not shutil.which("ffprobe"):
+        return None
+    p = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=nw=1:nk=1", path],
+        capture_output=True, text=True)
+    try:
+        return float(p.stdout.strip())
+    except ValueError:
+        return None
+
+
+def sync_transcribe(path, key):
+    """One-shot sync request. Returns the response dict, or None to fall back."""
+    if not shutil.which("ffmpeg"):
+        return None
+    d = duration_seconds(path)
+    if d is None or d > SYNC_MAX_SECONDS:
+        return None
+    tmp = tempfile.mkdtemp(prefix="transcribe-")
+    wav = os.path.join(tmp, "audio.wav")
+    try:
+        # 16 kHz mono is what the model wants; a real file (not a pipe) so the
+        # WAV header carries a correct length.
+        c = subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-y", "-i", path,
+             "-ar", "16000", "-ac", "1", wav],
+            capture_output=True, text=True)
+        if c.returncode != 0 or not os.path.isfile(wav):
+            return None
+        p = subprocess.run(
+            ["curl", "-sS", "--connect-timeout", "20", "--max-time", "120",
+             "-w", "\n%{http_code}", "-X", "POST", SYNC,
+             "-H", f"Authorization: {key}",
+             "-H", f"X-AAI-Model: {SYNC_MODEL}",
+             "-F", f"audio=@{wav};type=audio/wav"],
+            capture_output=True, text=True)
+        if p.returncode != 0:
+            return None
+        body, _, code = p.stdout.rpartition("\n")
+        if not code.strip().isdigit() or int(code) != 200:
+            return None
+        try:
+            return json.loads(body)
+        except json.JSONDecodeError:
+            return None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def upload(path, key):
+    return curl(["-X", "POST", f"{BASE}/upload",
+                 "-H", f"authorization: {key}",
+                 "--data-binary", f"@{path}"])["upload_url"]
+
+
+def create(audio_url, key, multichannel=False):
+    # multichannel: for recordings we produced ourselves with mic on the LEFT
+    # channel and system audio on the RIGHT — AssemblyAI splits them per channel,
+    # which is exact. Otherwise fall back to diarization by voice.
+    opts = {"multichannel": True} if multichannel else {"speaker_labels": True}
+    body = json.dumps({
+        "audio_url": audio_url,
+        "language_detection": True,
+        **opts,
+    })
+    return curl(["-X", "POST", f"{BASE}/transcript",
+                 "-H", f"authorization: {key}",
+                 "-H", "content-type: application/json",
+                 "-d", body])["id"]
+
+
+def poll(tid, key):
+    while True:
+        j = curl([f"{BASE}/transcript/{tid}", "-H", f"authorization: {key}"],
+                 timeout=120)
+        st = j.get("status")
+        if st == "completed":
+            return j
+        if st == "error":
+            sys.exit(f"AssemblyAI transcription failed: {j.get('error')}")
+        time.sleep(3)
+
+
+def mmss(ms):
+    s = int((ms or 0) / 1000)
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def render(j, multichannel=False):
+    utts = j.get("utterances") or []
+    if utts:
+        # Sort by start time so the transcript reads as a real back-and-forth.
+        utts = sorted(utts, key=lambda u: u.get("start") or 0)
+        labels = {"1": "You", "2": "Them", "A": "You", "B": "Them"}
+        out = []
+        for u in utts:
+            if multichannel:
+                ch = str(u.get("channel", "") or "")
+                who = labels.get(ch) or (f"Ch{ch}" if ch else "?")
+            else:
+                spk = u.get("speaker")
+                who = f"Speaker {spk}" if spk else "?"
+            out.append(f"[{mmss(u.get('start'))}] {who}: {u.get('text','').strip()}")
+        return "\n".join(out)
+    return (j.get("text") or "").strip()
+
+
+def out_base(path, outspec):
+    """Resolve the output basename (no extension) from an optional 2nd arg.
+
+    - no outspec        -> next to the audio file
+    - existing dir or   -> <dir>/<audio-basename>
+      trailing-slash
+    - anything else     -> treat as a file path; strip its extension
+    """
+    if not outspec:
+        return os.path.splitext(path)[0]
+    if os.path.isdir(outspec) or outspec.endswith(os.sep):
+        d = outspec.rstrip(os.sep)
+        os.makedirs(d, exist_ok=True)
+        stem = os.path.splitext(os.path.basename(path))[0]
+        return os.path.join(d, stem)
+    d = os.path.dirname(outspec)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    return os.path.splitext(outspec)[0]
+
+
+def main():
+    flags = {"--multichannel", "--json", "--slow"}
+    argv = [a for a in sys.argv[1:] if a not in flags]
+    multichannel = "--multichannel" in sys.argv[1:]
+    keep_json = "--json" in sys.argv[1:]
+    slow = "--slow" in sys.argv[1:]
+    if not argv:
+        sys.exit("usage: transcribe [--multichannel] [--json] [--slow] <file> [output-dir-or-file]")
+    path = argv[0]
+    outspec = argv[1] if len(argv) > 1 else ""
+    if not os.path.isfile(path):
+        sys.exit(f"file not found: {path}")
+    key = get_key()
+    if not key:
+        sys.exit("No AssemblyAI key (keychain/keyring service 'assemblyai' or $ASSEMBLYAI_API_KEY)")
+
+    j = None
+    if not slow and not multichannel:
+        print(f"⚡ {os.path.basename(path)} → sync transcribe "
+              f"(this runs in the cloud) …", flush=True)
+        j = sync_transcribe(path, key)
+        if j is None:
+            print("  sync path unavailable for this file — using upload+poll …",
+                  flush=True)
+
+    if j is None:
+        print(f"↑ uploading {os.path.basename(path)} …", flush=True)
+        url = upload(path, key)
+        print("… transcribing on AssemblyAI (this runs in the cloud) …", flush=True)
+        tid = create(url, key, multichannel)
+        j = poll(tid, key)
+
+    base = out_base(path, outspec)
+    with open(base + ".txt", "w") as f:
+        f.write(render(j, multichannel) + "\n")
+    print(f"✓ transcript: {base}.txt")
+    if keep_json:
+        with open(base + ".json", "w") as f:
+            json.dump(j, f, indent=2, ensure_ascii=False)
+        print(f"  raw json:   {base}.json")
+
+
+if __name__ == "__main__":
+    main()

@@ -22,12 +22,12 @@ This skill turns a recording into a transcript, and then into actionable notes *
 - A transcript already exists if there's a `.txt`/`.json` next to the file **newer than** the recording. If so, read the existing `.txt` instead of re-transcribing.
 - Otherwise run the shared engine:
   ```
-  transcribe "<path-to-file>"                 # writes <file>.txt / .json next to it
+  transcribe "<path-to-file>"                 # writes <file>.txt next to it (--json also keeps the raw .json)
   transcribe "<path-to-file>" "<dir-or-out>"  # optional: choose where the transcript goes
   transcribe --multichannel "<path-to-file>"  # for meet output (see below)
   ```
 - Use `--multichannel` **only** for recordings made with `meet` (mic on the left channel, system audio on the right). That splits them exactly into **"You"** vs **"Them"**. For anything else (downloads, exports, voice memos), omit it and let diarization label speakers.
-  It writes a diarized `<name>.txt` (labeled "Speaker A/B/…", chronological) and `<name>.json` (raw). It reads the AssemblyAI key from the macOS Keychain (`service=assemblyai`); no key handling needed here.
+  It writes a diarized `<name>.txt` (labeled "Speaker A/B/…", chronological); `--json` also keeps the raw `<name>.json`. It reads the AssemblyAI key itself (`service=assemblyai` in the macOS Keychain, or on Linux the GNOME Keyring via `secret-tool`); no key handling needed here.
 - The CLI **always** writes a file. Pass the second argument to control where:
   - user named a destination → use it;
   - user said "don't create a file" / "just show me the output" → write into the session scratchpad, then print the text in the reply;
@@ -54,7 +54,7 @@ After the notes, offer (don't auto-do): draft a follow-up email, add action item
 ## Notes
 
 - Speaker labels come from diarization (distinct voices), not fixed channels — so "Speaker A" is whoever spoke first, not a specific person. Infer real names from context where possible. With `--multichannel` the labels are instead the exact "You" (your mic) and "Them" (everyone on the call).
-- To *make* a recording, Niklas runs `meet` (source + build: `~/.local/src/meet.swift`) — it captures mic + system audio with no virtual audio driver and writes to `~/Recordings` by default.
+- To *make* a recording, Niklas runs `meet` on the Mac only (source + build: `~/.local/src/meet.swift`) — it captures mic + system audio with no virtual audio driver and writes to `~/Recordings` by default.
 - `transcribe` accepts audio and video files (it uploads the file as-is to AssemblyAI) — including WhatsApp `.ogg`/`.opus` voice notes. No local conversion needed.
 - It auto-detects the language, so German voice notes need no flag.
 - The file goes to AssemblyAI's cloud. Mention that once when transcribing something that wasn't obviously meant for it; don't ask permission every time.
