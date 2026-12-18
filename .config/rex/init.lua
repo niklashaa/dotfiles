@@ -193,21 +193,31 @@ local function note_session(session_id)
 	end
 end
 
--- Note the current session, then do the usual Rex action.
-local function noting(action)
-	return function(ctx)
-		note_session(ctx.session_id)
-		rex.client.perform({ action = action })
-		return true
-	end
+-- An action that notes the current session, then does the usual Rex action.
+-- It must be a rex.action using rex.client.queue: rex.client.perform from a
+-- key handler waits on the same client that is waiting on the handler, so
+-- the key silently does nothing.
+local function noting(action, title)
+	local name = "noting_" .. action:gsub("%.", "_")
+	rex.action({
+		name = name,
+		title = title,
+		category = "Sessions",
+		run = function(ctx)
+			note_session(ctx.session_id)
+			rex.client.queue(action)
+		end,
+	})
+	return name
 end
 
-rex.bind("cmd+k", noting("session.switch")) -- Rex default: pick a session
-rex.bind(P .. "ctrl+j", noting("session.switch")) -- pick a session
+local switch = noting("session.switch", "Change Session (Remember for Last Session)…")
+rex.bind("cmd+k", switch) -- Rex default: pick a session
+rex.bind(P .. "ctrl+j", switch) -- pick a session
 rex.bind(P .. "shift+c", "session.new") -- new session (rename with prefix $)
 rex.bind(P .. "shift+4", "session.rename") -- $
-rex.bind(P .. "shift+9", noting("session.previous")) -- (
-rex.bind(P .. "shift+0", noting("session.next")) -- )
+rex.bind(P .. "shift+9", noting("session.previous", "Previous Session (Remember for Last Session)")) -- (
+rex.bind(P .. "shift+0", noting("session.next", "Next Session (Remember for Last Session)")) -- )
 rex.bind(P .. "o", "session.collapse_others") -- only this session open in the sidebar
 
 -- prefix L: back to the last session, like tmux. Press again to toggle.
